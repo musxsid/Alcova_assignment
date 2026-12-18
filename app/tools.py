@@ -48,6 +48,10 @@ def _normalize_text(value: str) -> str:
     return " ".join(value.strip().casefold().split())
 
 
+def _normalize_question(value: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+
+
 def _require_string_arg(args: dict[str, Any], key: str) -> str:
     value = args.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -333,13 +337,17 @@ def _handle_search_faqs(
             continue
         if faq["parsed_updated_at"] > store.today:
             continue
-        q_key = _normalize_text(faq["question"])
+        q_key = _normalize_question(faq["question"])
         existing = latest_by_question.get(q_key)
         if existing is None or (faq["parsed_updated_at"], faq["faq_id"]) > (
             existing["parsed_updated_at"],
             existing["faq_id"],
         ):
             latest_by_question[q_key] = faq
+
+    exact_key = _normalize_question(query)
+    if exact_key and exact_key in latest_by_question:
+        return {"results": [_public_faq(latest_by_question[exact_key])]}
 
     norm_query = _normalize_text(query)
     query_tokens = _tokenize(query)
@@ -636,7 +644,8 @@ TOOLS: dict[str, ToolSpec] = {
         description=(
             "Search Alcovia program FAQs using natural-language keywords. Only the most "
             "recently updated version of duplicate policy questions is returned so outdated "
-            "rules are not surfaced. Internal FAQs are visible only to coaches, never to teens "
+            "rules are not surfaced. An exact normalized question match returns only that "
+            "matching FAQ. Internal FAQs are visible only to coaches, never to teens "
             "or parents. Returns an empty list if no FAQ matches the query. "
             "Errors: forbidden (unrecognized caller), invalid_request (missing or blank query)."
         ),

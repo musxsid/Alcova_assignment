@@ -318,6 +318,42 @@ def test_search_faqs_audience_scoping_and_latest_version_wins(
     assert blank.json()["error"]["code"] == "invalid_request"
 
 
+def test_search_faqs_exact_question_match_returns_only_matching_faq(
+    client: TestClient,
+) -> None:
+    for query in ("How long is a mentor session?", "how long is a mentor session"):
+        resp = client.post(
+            "/tools/search_faqs",
+            json={"caller_id": "ST004", "role": "teen", "args": {"query": query}},
+        )
+        assert resp.status_code == 200
+        assert [r["faq_id"] for r in resp.json()["data"]["results"]] == ["F004"]
+
+    # Exact match still enforces latest-version deduplication.
+    resched = client.post(
+        "/tools/search_faqs",
+        json={
+            "caller_id": "P001",
+            "role": "parent",
+            "args": {"query": "How do I reschedule a session?"},
+        },
+    )
+    assert [r["faq_id"] for r in resched.json()["data"]["results"]] == ["F017"]
+
+    # Exact match still enforces internal audience filtering.
+    internal_query = "What retention discount can a coach offer?"
+    parent_resp = client.post(
+        "/tools/search_faqs",
+        json={"caller_id": "P001", "role": "parent", "args": {"query": internal_query}},
+    )
+    assert "F020" not in [r["faq_id"] for r in parent_resp.json()["data"]["results"]]
+    coach_resp = client.post(
+        "/tools/search_faqs",
+        json={"caller_id": "C01", "role": "coach", "args": {"query": internal_query}},
+    )
+    assert [r["faq_id"] for r in coach_resp.json()["data"]["results"]] == ["F020"]
+
+
 def test_list_sessions_invalid_status_and_cross_scope_denied(
     client: TestClient,
 ) -> None:
